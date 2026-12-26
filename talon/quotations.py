@@ -882,7 +882,11 @@ def remove_namespaces(root: _Element) -> _Element:
         # If the tag includes a colon
         idx = child.tag.rfind("U0003A")
         if idx != -1:
-            child.tag = child.tag[idx+6:]
+            try:
+                child.tag = child.tag[idx+6:]
+            except ValueError:
+                # What follows the colon is no tag name, as in <http://x.y>.
+                pass
 
     return root
 

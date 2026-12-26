@@ -8,6 +8,8 @@ from typing import Any
 import re
 from unittest.mock import Mock, patch
 
+import pytest
+
 from tests.fixtures import (OLK_SRC_BODY_SECTION,
                             REPLY_QUOTATIONS_SHARE_BLOCK,
                             REPLY_SEPARATED_BY_HR)
@@ -784,3 +786,19 @@ def test_max_lines_of_html() -> None:
             + "<div>On 5 Mar 2024, Bob &lt;bob@example.com&gt; wrote:</div><p>Quote</p>")
     assert "Quote" not in quotations.extract_from_html(body)
     assert quotations.extract_from_html(body, max_lines=10) == body
+
+
+def test_comment_after_date_line() -> None:
+    reply = '<style>a{}</style>Date: today <!-- comment -->'
+    assert reply == quotations.extract_from_html(reply)
+    quoted = ('Reply<hr>Date: today<!-- comment --><br>From: Bob<br>'
+              '<p>Test</p>')
+    out = quotations.extract_from_html(quoted)
+    assert 'Reply' in out and 'Test' not in out
+
+
+@pytest.mark.parametrize('tag', ['p:', 'http://x.y/z', 'o:1p', 'o:.x'])
+def test_tag_without_valid_name_after_colon(tag: str) -> None:
+    reply = 'Reply<%s>more</%s><blockquote>Test</blockquote>' % (tag, tag)
+    out = quotations.extract_from_html(reply)
+    assert 'Reply' in out and 'more' in out and 'Test' not in out
