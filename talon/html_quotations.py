@@ -340,8 +340,12 @@ def cut_blockquote(html_message: _Element,
 
 def _has_sender_line(nodes: list[_Element]) -> bool:
     """Is there a "From:"? A letter can start with "Date:" too."""
-    return any('From:' in text for node in nodes
-               for text in (*node.itertext(), node.tail or ''))
+    for node in nodes:
+        # lxml refuses itertext() of a comment
+        texts = node.itertext() if isinstance(node.tag, str) else ()
+        if any('From:' in text for text in (*texts, node.tail or '')):
+            return True
+    return False
 
 
 def cut_from_block(html_message: _Element,
