@@ -748,3 +748,9 @@ def test_remove_namespaces_skips_comments() -> None:
     quotations.remove_namespaces(tree)
 
     assert [el.tag for el in tree.iter("p")] == ["p"]
+
+
+def test_prose_that_starts_with_a_date_is_not_an_html_quotation() -> None:
+    body = ("<p>Hello.</p><p>12/11/2026 is the deadline.</p>"
+            "<p>My address is bob@example.com</p><p>Can you follow up?</p>")
+    assert quotations.extract_from_html(body) == body
