@@ -777,3 +777,10 @@ def test_header_lines_without_a_sender_are_not_an_html_quotation() -> None:
         body = ("<div><p>Hello.</p><p>" + lines + "</p>"
                 "<p>I am writing to apply.</p></div>")
         assert quotations.extract_from_html(body) == body
+
+
+def test_max_lines_of_html() -> None:
+    body = ("<p>Reply</p>" + "<p>a</p>" * 50
+            + "<div>On 5 Mar 2024, Bob &lt;bob@example.com&gt; wrote:</div><p>Quote</p>")
+    assert "Quote" not in quotations.extract_from_html(body)
+    assert quotations.extract_from_html(body, max_lines=10) == body

@@ -302,6 +302,7 @@ SPLITTER_MAX_LINES = 6
 # Only the start of a longer line is compared with the splitter patterns, whose
 # time grows faster than the length of the line.
 SPLITTER_MAX_LINE_LENGTH = 2000
+# Quotations are looked for in this many lines, unless max_lines says otherwise.
 MAX_LINES_COUNT = 1000
 MAX_HTML_DEPTH = 500
 
@@ -574,7 +575,8 @@ def postprocess(msg_body: str) -> str:
     return re.sub(RE_NORMALIZED_LINK, r'<\1>', msg_body).strip()
 
 
-def _split_plain(msg_body: str) -> tuple[str, str]:
+def _split_plain(msg_body: str,
+                 max_lines: int | None = None) -> tuple[str, str]:
     """Split a plain-text body into ``(reply, quotation)``.
 
     Both parts use the same preprocessing as extract_from_plain.
@@ -583,11 +585,17 @@ def _split_plain(msg_body: str) -> tuple[str, str]:
     delimiter = get_delimiter(msg_body)
     msg_body = preprocess(msg_body, delimiter)
     # don't process too long messages
-    lines = msg_body.splitlines()[:MAX_LINES_COUNT]
+    if max_lines is None:
+        max_lines = MAX_LINES_COUNT
+    lines = msg_body.splitlines()
+    lines, not_processed = lines[:max_lines], lines[max_lines:]
     markers = mark_message_lines(lines)
     return_flags: list[int] = [False, -1, -1]
     reply_lines = process_marked_lines(lines, markers, return_flags)
     deleted, first, last = return_flags
+    # A quotation that reaches the last processed line goes on below it.
+    if not deleted or last < len(lines):
+        reply_lines = reply_lines + not_processed
 
     reply = postprocess(delimiter.join(reply_lines))
     if deleted and first >= 0:
@@ -597,14 +605,18 @@ def _split_plain(msg_body: str) -> tuple[str, str]:
     return reply, quotation
 
 
-def extract_from_plain(msg_body: str, new_text_only: bool = False) -> str:
+def extract_from_plain(msg_body: str, new_text_only: bool = False,
+                       max_lines: int | None = None) -> str:
     """Extracts a non quoted message from provided plain text.
 
     By default the quoted lines that an inline reply answers stay, and so does
     a message forwarded with a comment. With ``new_text_only`` both go: what is
     left is what the sender typed.
+
+    Quotations are looked for in the first ``max_lines`` lines (by default
+    ``MAX_LINES_COUNT``). The lines below stay, unless a quotation reaches them.
     """
-    reply, _quotation = _split_plain(msg_body)
+    reply, _quotation = _split_plain(msg_body, max_lines)
     return _drop_quoted(reply) if new_text_only else reply
 
 
@@ -624,7 +636,7 @@ def _drop_quoted(reply: str) -> str:
     return delimiter.join(kept).strip()
 
 
-def extract_from_html(msg_body: str) -> str:
+def extract_from_html(msg_body: str, max_lines: int | None = None) -> str:
     """
     Extract not quoted message from provided html message body
     using tags and plain text algorithm.
@@ -640,6 +652,9 @@ def extract_from_html(msg_body: str) -> str:
     then checking deleted checkpoints,
     then deleting necessary tags.
 
+    A message of more than ``max_lines`` lines of text (by default
+    ``MAX_LINES_COUNT``) is left intact.
+
     Returns a unicode string.
     """
     if msg_body.strip() == "":
@@ -649,7 +664,7 @@ def extract_from_html(msg_body: str) -> str:
     if html_tree is None:
         return msg_body
 
-    reply, _quotation = _split_html_tree(html_tree)
+    reply, _quotation = _split_html_tree(html_tree, max_lines=max_lines)
     if not reply:
         return msg_body
 
@@ -691,7 +706,8 @@ def extract_from_html_tree(html_tree: _Element) -> str | None:
 
 
 def _split_html_tree(html_tree: _Element,
-                     collect_quotation: bool = False) -> tuple[str | None, str]:
+                     collect_quotation: bool = False,
+                     max_lines: int | None = None) -> tuple[str | None, str]:
     """Return ``(reply_html, quotation_html)`` for a parsed HTML document.
 
     ``reply_html`` is None when the message is left intact. The quotation
@@ -728,7 +744,7 @@ def _split_html_tree(html_tree: _Element,
     lines = plain_text.splitlines()
 
     # Don't process too long messages
-    if len(lines) > MAX_LINES_COUNT:
+    if len(lines) > (MAX_LINES_COUNT if max_lines is None else max_lines):
         return None, ''
 
     # Collect checkpoints on each line

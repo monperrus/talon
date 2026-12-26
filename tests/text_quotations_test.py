@@ -12,14 +12,37 @@ from typing import Iterator
 from talon import quotations
 
 
-@patch.object(quotations, 'MAX_LINES_COUNT', 1)
-def test_too_many_lines() -> None:
-    msg_body = """Test reply
+TOO_LONG = """Test reply
 Hi
 -----Original Message-----
 
 Test"""
-    assert "Test reply" == quotations.extract_from_plain(msg_body)
+
+
+@patch.object(quotations, 'MAX_LINES_COUNT', 1)
+def test_lines_below_the_limit_stay() -> None:
+    assert quotations.extract_from_plain(TOO_LONG) == TOO_LONG
+    assert quotations.extract_quotation_plain(TOO_LONG) == ""
+
+
+def test_max_lines() -> None:
+    assert quotations.extract_from_plain(TOO_LONG, max_lines=1) == TOO_LONG
+    assert quotations.extract_from_plain(TOO_LONG, max_lines=4) == "Test reply\nHi"
+    assert quotations.extract_from_plain(TOO_LONG) == "Test reply\nHi"
+
+
+def test_a_quotation_that_reaches_the_limit_goes_on_below_it() -> None:
+    header = "On Tue, 5 Mar 2024, Bob <bob@example.com> wrote:\n"
+    for quote in ("> a\n" * 3000, "a\n" * 3000):
+        assert quotations.extract_from_plain("Reply\n\n" + header + quote) == "Reply"
+    body = "Reply\n\n" + header + "> a\n" * 10 + "\n" + "Bye\n" * 2000
+    assert quotations.extract_from_plain(body) == ("Reply\n\n" + "Bye\n" * 2000).strip()
+
+
+def test_a_long_message_without_a_quotation_is_whole() -> None:
+    body = "\n".join("line %d" % i for i in range(3000))
+    assert quotations.extract_from_plain(body) == body
+    assert quotations.extract_from_plain(body, new_text_only=True) == body
 
 
 def test_pattern_on_date_somebody_wrote() -> None:
