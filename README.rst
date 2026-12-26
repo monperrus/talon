@@ -13,6 +13,8 @@ This fork (``monperrus/talon``) follows ``mailgun/talon`` and adds:
 - the rest of a quotation below inline replies is removed
 - ``quotations.extract_from_plain(text, new_text_only=True)`` also removes the quoted
   lines that inline replies answer and a message forwarded with a comment
+- sentences like "On Monday, I sent you my CV" or "12/11/2026 is the deadline" stay in the reply
+- a short hostile message no longer takes minutes; HTML nested deeper than 500 tags is left intact
 
 If you ever tried to parse message quotations or signatures you know that absence of any formatting standards in this area could make this task a nightmare. Hopefully this library will make your life much easier. The name of the project is inspired by TALON - multipurpose robot designed to perform missions ranging from reconnaissance to combat and operate in a number of hostile environments. That’s what a good quotations and signature parser should be like :smile:
 

@@ -754,3 +754,16 @@ def test_prose_that_starts_with_a_date_is_not_an_html_quotation() -> None:
     body = ("<p>Hello.</p><p>12/11/2026 is the deadline.</p>"
             "<p>My address is bob@example.com</p><p>Can you follow up?</p>")
     assert quotations.extract_from_html(body) == body
+
+
+def test_too_deeply_nested_html_is_left_intact() -> None:
+    body = "<div>" * 2000 + "Reply" + "</div>" * 2000
+    assert quotations.extract_from_html(body) == body
+    assert quotations.extract_quotation_html(body) == ""
+
+
+def test_many_tags_that_are_not_nested() -> None:
+    body = ("Reply" + "<p>a<br><b>b</b>" * 300
+            + '<div class="gmail_quote">Quote</div>')
+    reply = quotations.extract_from_html(body)
+    assert "Reply" in reply and "Quote" not in reply

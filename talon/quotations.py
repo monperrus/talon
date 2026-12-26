@@ -17,9 +17,10 @@ from lxml.etree import _Element
 
 from talon import html_quotations
 from talon.utils import (get_delimiter, html_document_fromstring,
-                         html_tree_to_text)
+                         html_nesting_depth, html_tree_to_text)
 
 if TYPE_CHECKING:
+    from collections.abc import Iterator
     from typing import Protocol
 
     class _XPathContext(Protocol):
@@ -33,63 +34,66 @@ log = logging.getLogger(__name__)
 
 RE_FWD = re.compile(r"^[-]+[ ]*Forwarded message[ ]*[-]+\s*$", re.I | re.M)
 
+# Beginning of the line
+_ON = r'|'.join((
+    # English
+    'On',
+    # French
+    'Le',
+    # Polish
+    'W dniu',
+    # Dutch
+    'Op',
+    # German
+    'Am',
+    # Portuguese
+    'Em',
+    # Norwegian
+    u'På',
+    # Swedish, Danish
+    'Den',
+    # Vietnamese
+    u'Vào',
+))
+# Date and sender separator
+_SEPARATOR = r'|'.join((
+    # most languages separate date and sender address by comma
+    ',',
+    # polish date and sender address separator
+    u'użytkownik'
+))
+# Ending of the line
+_WROTE = r'|'.join((
+    # English
+    'wrote', 'sent',
+    # French
+    u'a écrit',
+    # Polish
+    u'napisał',
+    # Dutch
+    'schreef','verzond','geschreven',
+    # German
+    'schrieb',
+    # Portuguese
+    'escreveu',
+    # Norwegian, Swedish
+    'skrev',
+    # Vietnamese
+    u'đã viết',
+))
+# The verb must end the header, not occur inside a sentence.
+_WROTE_END = r'\b({0})(?:[^\S\r\n]*[:：]-*|-*[^\S\r\n]*(?=\r?\n|$))'.format(_WROTE)
 RE_ON_DATE_SMB_WROTE = re.compile(
-    r'(-*[>]?[ ]?({0})[ ].*({1})'
+    # The first separator is enough: what follows can contain the others.
+    r'((?<!-)-*+[>]?[ ]?({0})[ ](?>.{{0,1000}}?({1}))'
     # A wrapped header cannot continue across a blank line or a new header.
-    r'(.*\n(?![ \t\r]*\n|[- >]*(?:{0})[ ].*(?:{1}))){{0,2}}'
-    # The verb must end the header, not occur inside a sentence.
-    r'.*\b({2})(?:[^\S\r\n]*[:：]-*|-*[^\S\r\n]*(?=\r?\n|$)))'.format(
-        # Beginning of the line
-        r'|'.join((
-            # English
-            'On',
-            # French
-            'Le',
-            # Polish
-            'W dniu',
-            # Dutch
-            'Op',
-            # German
-            'Am',
-            # Portuguese
-            'Em',
-            # Norwegian
-            u'På',
-            # Swedish, Danish
-            'Den',
-            # Vietnamese
-            u'Vào',
-        )),
-        # Date and sender separator
-        r'|'.join((
-            # most languages separate date and sender address by comma
-            ',',
-            # polish date and sender address separator
-            u'użytkownik'
-        )),
-        # Ending of the line
-        r'|'.join((
-            # English
-            'wrote', 'sent',
-            # French
-            u'a écrit',
-            # Polish
-            u'napisał',
-            # Dutch
-            'schreef','verzond','geschreven',
-            # German
-            'schrieb',
-            # Portuguese
-            'escreveu',
-            # Norwegian, Swedish
-            'skrev',
-            # Vietnamese
-            u'đã viết',
-        ))
-    ))
+    r'(.{{0,1000}}\n(?![ \t\r]*\n|[- >]*(?:{0})[ ].*(?:{1}))){{0,2}}'
+    r'.{{0,1000}}{2})'.format(_ON, _SEPARATOR, _WROTE_END))
+RE_ON = re.compile(r'(?<!-)-*+[>]?[ ]?(?:{0})[ ]'.format(_ON))
+RE_WROTE_END = re.compile(_WROTE_END)
 # Special case for languages where text is translated like this: 'on {date} wrote {somebody}:'
 RE_ON_DATE_WROTE_SMB = re.compile(
-    r'(-*[>]?[ ]?({0})[ ].*(.*\n){{0,2}}.*({1})[ ]*.*:)'.format(
+    r'(-*[>]?[ ]?({0})[ ](.*\n){{0,2}}.*({1}).*:)'.format(
         # Beginning of the line
         r'|'.join((
         	'Op',
@@ -185,7 +189,7 @@ RE_FROM_COLON_OR_DATE_COLON = re.compile(r'((_+\r?\n)?[\s]*:?[*]?({})[\s]?:([^\n
     ))), re.I | re.M)
 
 # ---- John Smith wrote ----
-RE_ANDROID_WROTE = re.compile(r'[\s]*[-]+.*({})[ ]*[-]+'.format(
+RE_ANDROID_WROTE = re.compile(r'[\s]*[-].*({})[ ]*[-]+'.format(
     r'|'.join((
         # English
         'wrote',
@@ -277,13 +281,17 @@ SPLITTER_PATTERNS = [
     RE_PORTUGUESE_WROTE_DATE,
     ]
 
-RE_LINK = re.compile(r'<(http://[^>]*)>')
+RE_LINK = re.compile(r'<(http://[^<>]*)>')
 RE_NORMALIZED_LINK = re.compile(r'@@(http://[^>@]*)@@')
 
 RE_PARENTHESIS_LINK = re.compile(r"\(https?://")
 
 SPLITTER_MAX_LINES = 6
+# Only the start of a longer line is compared with the splitter patterns, whose
+# time grows faster than the length of the line.
+SPLITTER_MAX_LINE_LENGTH = 2000
 MAX_LINES_COUNT = 1000
+MAX_HTML_DEPTH = 500
 
 QUOT_PATTERN = re.compile(r'^>+ ?')
 NO_QUOT_LINE = re.compile(r'^[^>].*[\S].*')
@@ -385,7 +393,9 @@ def mark_message_lines(lines: list[str]) -> str:
             markers[i] = 'f'  # ---- Forwarded message ----
         else:
             # in case splitter is spread across several lines
-            splitter = is_splitter('\n'.join(lines[i:i + SPLITTER_MAX_LINES]))
+            splitter = is_splitter('\n'.join(
+                line[:SPLITTER_MAX_LINE_LENGTH]
+                for line in lines[i:i + SPLITTER_MAX_LINES]))
 
             if splitter:
                 # append as many splitter markers as lines in splitter
@@ -498,23 +508,50 @@ def _replace_link_brackets(msg_body: str) -> str:
     return msg_body
 
 
+def _find_on_date_smb_wrote(msg_body: str) -> Iterator[tuple[int, int]]:
+    """Find the spans of RE_ON_DATE_SMB_WROTE, as finditer does.
+
+    finditer tries the pattern at each "On" of the message, which takes minutes
+    on a long text. Here only those near the end of a header are tried.
+    """
+    done = 0
+    for wrote in RE_WROTE_END.finditer(msg_body):
+        if wrote.start() < done:
+            continue
+        # A header is wrapped on three lines at most.
+        first = wrote.start()
+        for _ in range(3):
+            first = msg_body.rfind('\n', done, first)
+            if first < 0:
+                break
+        for on in RE_ON.finditer(msg_body, max(first + 1, done, wrote.start() - 4100),
+                                 wrote.start()):
+            splitter = RE_ON_DATE_SMB_WROTE.match(msg_body, on.start())
+            if splitter:
+                done = splitter.end()
+                yield splitter.span()
+                break
+
+
 def _wrap_splitter_with_newline(msg_body: str, delimiter: str,
                                 content_type: str = 'text/plain') -> str:
     """
     Splits line in two if splitter pattern preceded by some text on the same
     line (done only for 'On <date> <person> wrote:' pattern.
     """
-    def splitter_wrapper(splitter: re.Match[str]) -> str:
-        """Wraps splitter with new line"""
-        if splitter.start() and msg_body[splitter.start() - 1] != '\n':
-            return '%s%s' % (delimiter, splitter.group())
-        else:
-            return splitter.group()
+    if content_type != 'text/plain':
+        return msg_body
 
-    if content_type == 'text/plain':
-        msg_body = re.sub(RE_ON_DATE_SMB_WROTE, splitter_wrapper, msg_body)
-
-    return msg_body
+    pieces = []
+    done = 0
+    for start, end in _find_on_date_smb_wrote(msg_body):
+        pieces.append(msg_body[done:start])
+        if start and msg_body[start - 1] != '\n':
+            pieces.append(delimiter)
+        pieces.append(msg_body[start:end])
+        done = end
+    pieces.append(msg_body[done:])
+    return ''.join(pieces)
 
 
 def postprocess(msg_body: str) -> str:
@@ -608,7 +645,13 @@ def extract_from_html(msg_body: str) -> str:
 
 
 def _html_tree_from_body(msg_body: str) -> _Element | None:
-    """Parse an HTML message body into a document tree."""
+    """Parse an HTML message body into a document tree.
+
+    Returns None when the tags are nested too deeply: the parser takes
+    quadratic time, and the functions that walk the tree are recursive.
+    """
+    if html_nesting_depth(msg_body) > MAX_HTML_DEPTH:
+        return None
     msg_body = msg_body.replace("\r\n", "\n")
     # Cut out xml and doctype tags to avoid conflict with unicode decoding.
     msg_body = re.sub(r"\<\?xml.+\?\>|\<\!DOCTYPE.+]\>", "", msg_body)

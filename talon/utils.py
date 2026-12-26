@@ -93,6 +93,33 @@ def cssselect(expr: str, tree: _Element) -> list[_Element]:
     return CSSSelector(expr)(tree)
 
 
+# Tags that contain nothing, or that the next tag of their kind closes.
+_NOT_NESTED_TAGS = frozenset((
+    'area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta',
+    'param', 'source', 'track', 'wbr', 'p', 'li', 'dt', 'dd', 'option', 'tr',
+    'td', 'th', 'thead', 'tbody', 'tfoot', 'colgroup', 'html', 'head', 'body',
+))
+_RE_TAG = re.compile(r'<(/?)([a-z][^\s/>]*)', re.I)
+
+
+def html_nesting_depth(s: str) -> int:
+    """Estimate how deeply the tags are nested, in linear time, unparsed."""
+    opened: dict[str, int] = {}
+    depth = deepest = 0
+    for closing, name in _RE_TAG.findall(s):
+        name = name.lower()
+        if name in _NOT_NESTED_TAGS:
+            continue
+        if not closing:
+            opened[name] = opened.get(name, 0) + 1
+            depth += 1
+            deepest = max(deepest, depth)
+        elif opened.get(name):
+            opened[name] -= 1
+            depth -= 1
+    return deepest
+
+
 def _contains_charset_spec(s: str) -> bool:
     """Return True if the first 4KB contain charset spec
     """
