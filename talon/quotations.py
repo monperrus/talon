@@ -185,6 +185,14 @@ RE_UKRAINIAN_WROTE = re.compile(
     re.I | re.M,
 )
 
+# A date, then an address that ends the header: in angle brackets or before a
+# colon. The header is wrapped on three lines at most, without an empty one.
+RE_DATE_SMB_EMAIL = re.compile(
+    r'(?:\d+/\d+/\d+|\d+\.\d+\.\d+)(?:.*\n(?!\s*$)){0,2}?.*'
+    r'(?:<\s?[^\s@]+@\S+>|\s[^\s@]+@\S+(?=.*:[ ]*$)).{0,30}$',
+    re.M,
+)
+
 SPLITTER_PATTERNS = [
     RE_ORIGINAL_MESSAGE,
     RE_ON_DATE_SMB_WROTE,
@@ -192,7 +200,7 @@ SPLITTER_PATTERNS = [
     RE_FROM_COLON_OR_DATE_COLON,
     # 02.04.2012 14:20 пользователь "bob@example.com" <
     # bob@xxx.mailgun.org> написал:
-    re.compile(r"(\d+/\d+/\d+|\d+\.\d+\.\d+).*\s\S+@\S+", re.S),
+    RE_DATE_SMB_EMAIL,
     # 2014-10-17 11:28 GMT+03:00 Bob <
     # bob@example.com>:
     re.compile(r"\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}\s+GMT.*\s\S+@\S+", re.S),

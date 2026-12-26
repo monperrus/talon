@@ -909,3 +909,28 @@ To: rob@example.com
 Text"""
     assert forwarded == quotations.extract_from_plain(forwarded)
     assert '' == quotations.extract_quotation_plain(forwarded)
+
+
+def test_prose_that_starts_with_a_date_is_not_a_reply_header() -> None:
+    for prose in (
+        "12/11/2026 is the deadline,\nand my address is bob@example.com",
+        "12.11.2026 is the deadline.\n\nBob\nbob@example.com",
+        "12/11/2026 write to bob@example.com before noon",
+        "12/11/2026 is the deadline.\n\nBob <bob@example.com>",
+    ):
+        body = "Hello.\n\n" + prose + "\n\nCan you follow up?"
+        assert quotations.extract_from_plain(body) == body
+        assert quotations.extract_quotation_plain(body) == ""
+
+
+def test_date_and_email_reply_headers() -> None:
+    for header in (
+        '02.04.2012 14:20 пользователь "bob@example.com" <\n'
+        'bob@xxx.mailgun.org> написал:',
+        "02.04.2012 14:20 Bob <bob@example.com>",
+        "2011/4/7 Bob\n<bob@example.com>:",
+        "02/04/2012 14:20, bob@example.com:",
+        "02/04/2012 14:20, Bob (bob@example.com) wrote:",
+    ):
+        body = "Reply\n\n" + header + "\n\nQuote"
+        assert quotations.extract_from_plain(body) == "Reply"
