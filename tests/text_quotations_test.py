@@ -491,6 +491,76 @@ def test_spanish_and_italian_prose_is_not_a_reply_header() -> None:
         assert "" == quotations.extract_quotation_plain(msg_body)
 
 
+def test_more_reply_headers() -> None:
+    for header in (
+        "On 05/03/2024 10:00 Bob wrote:",
+        "Den tis 5 mars 2024 kl 10:00 skrev Bob <bob@example.com>:",
+        "Den tis 5 mars 2024 kl 10:00 skrev Bob <\nbob@example.com>:",
+        "Den 05.03.2024 kl. 10.00 skrev Bob:",
+        "5 mars 2024 kl. 10:00 skrev Bob <bob@example.com>:",
+        "tir. 5. mar. 2024 kl. 10:00 skrev Bob <bob@example.com>:",
+        "wt., 5 mar 2024 o 10:00 Bob <bob@example.com> napisał(a):",
+        "W dniu 5.03.2024 o 10:00, Bob pisze:",
+        "Bob <bob@example.com> escreveu (terça, 5/03/2024 à(s) 10:00):",
+        "-----Mensaje original-----",
+        "-----Message d’origine-----",
+        "-----Messaggio originale-----",
+        "-----Oorspronkelijk bericht-----",
+        "-----Mensagem original-----",
+        "-----Ursprungligt meddelande-----",
+        "De: Bob\nEnviado: martes, 5 de marzo de 2024 10:00\nPara: Ann\nAsunto: Test",
+        "Da: Bob\nInviato: martedì 5 marzo 2024 10:00\nA: Ann\nOggetto: Test",
+        "Van: Bob\nVerzonden: dinsdag 5 maart 2024 10:00\nAan: Ann\nOnderwerp: Test",
+        "De: Bob\nEnviada: terça-feira, 5 de março de 2024 10:00\nPara: Ann\nAssunto: Test",
+    ):
+        for quote in ("> Test", "Test"):
+            msg_body = "Test reply\n\n" + header + "\n\n" + quote
+            assert "Test reply" == quotations.extract_from_plain(msg_body), header
+
+
+def test_prose_is_not_one_of_these_headers() -> None:
+    for msg_body in (
+        "On 5 March Bob wrote to the support.\nAny news?",
+        "Den 5 mars 2024 skrev jag till er.\nHar ni svarat?",
+        "Bob pisze: 5 marca nie mogę.\nA ty?",
+        "Para: this is a word\nand Da: another one",
+    ):
+        assert msg_body == quotations.extract_from_plain(msg_body)
+
+
+INLINE = """> Is the kettle there?
+Yes, it is.
+
+On Tue, Mar 5, 2024 at 10:00 AM Bob <bob@example.com> wrote:
+
+> Is the kettle there?
+> Bob"""
+
+
+def test_rest_of_quotation_below_inline_replies() -> None:
+    assert "> Is the kettle there?\nYes, it is." == \
+        quotations.extract_from_plain(INLINE)
+    assert INLINE[INLINE.index("On Tue"):] == \
+        quotations.extract_quotation_plain(INLINE)
+    # without a splitter: three quoted lines at least
+    for markers, kept in (("mtmmm", 2), ("mtemmem", 3), ("mtmm", 4),
+                          ("mtmmmt", 6), ("mtsm", 2), ("mtmtmmm", 4)):
+        lines = [str(i) for i in range(len(markers))]
+        assert lines[:kept] == quotations.process_marked_lines(lines, markers)
+
+
+def test_new_text_only() -> None:
+    def new(msg_body: str) -> str:
+        return quotations.extract_from_plain(msg_body, new_text_only=True)
+
+    assert "Yes, it is." == new(INLINE)
+    assert "One\nTwo" == new("> 1?\nOne\n> 2?\nTwo\n> 3?")
+    assert "FYI" == new("FYI\n\n---------- Forwarded message ----------\n"
+                        "From: bob@example.com\nSubject: Test\n\nText")
+    link = "See <https://example.com/a\n> for more"
+    assert link == new(link)
+
+
 def test_quotation_marker_false_positive() -> None:
     msg_body = """Visit us now for assistance...
 >>> >>>  http://www.domain.com <<<

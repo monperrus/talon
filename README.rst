@@ -6,6 +6,14 @@ Mailgun library to extract message quotations and signatures.
 Plain-text quotation headers are recognized in several languages, including
 Spanish, Italian and Ukrainian reply headers produced by localized mail clients.
 
+This fork (``monperrus/talon``) follows ``mailgun/talon`` and adds:
+
+- reply headers in Swedish, Danish, Norwegian, Polish and European Portuguese,
+  and in English without a comma; Outlook headers in Spanish, Italian, Dutch and Portuguese
+- the rest of a quotation below inline replies is removed
+- ``quotations.extract_from_plain(text, new_text_only=True)`` also removes the quoted
+  lines that inline replies answer and a message forwarded with a comment
+
 If you ever tried to parse message quotations or signatures you know that absence of any formatting standards in this area could make this task a nightmare. Hopefully this library will make your life much easier. The name of the project is inspired by TALON - multipurpose robot designed to perform missions ranging from reconnaissance to combat and operate in a number of hostile environments. That’s what a good quotations and signature parser should be like :smile:
 
 Installation

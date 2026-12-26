@@ -136,6 +136,10 @@ RE_EMPTY_QUOTATION = re.compile(
     e*
     """, re.VERBOSE)
 
+# The end of a message with inline replies: quotation marker lines only, after a
+# splitter line or at least three of them.
+RE_REST_OF_QUOTATION = re.compile(r'(?<=t)e*((?:(?:se*)+(?:me*)+|(?:me*){3,}))$')
+
 # ------Original Message------ or ---- Reply Message ----
 # With variations in other languages.
 RE_ORIGINAL_MESSAGE = re.compile(r'[\s]*[-]+[ ]*({})[ ]*[-]+'.format(
@@ -147,19 +151,33 @@ RE_ORIGINAL_MESSAGE = re.compile(r'[\s]*[-]+[ ]*({})[ ]*[-]+'.format(
         # German
         u'Ursprüngliche Nachricht', 'Antwort Nachricht',
         # Danish
-        'Oprindelig meddelelse',
+        'Oprindelig meddelelse', 'Originalmeddelande',
+        # Swedish
+        'Ursprungligt meddelande',
+        # Spanish
+        'Mensaje original',
+        # French, older Outlook
+        "Message d['’]origine",
+        # Italian
+        'Messaggio originale',
+        # Dutch
+        'Oorspronkelijk bericht',
+        # Portuguese
+        'Mensagem original',
     ))), re.I)
 
 RE_FROM_COLON_OR_DATE_COLON = re.compile(r'((_+\r?\n)?[\s]*:?[*]?({})[\s]?:([^\n$]+\n){{1,2}}){{2,}}'.format(
     r'|'.join((
         # "From" in different languages.
-        'From', 'Van', 'De', 'Von', 'Fra', u'Från',
+        'From', 'Van', 'De', 'Von', 'Fra', u'Från', 'Da',
         # "Date" in different languages.
         'Date', '[S]ent', 'Datum', u'Envoyé', 'Skickat', 'Sendt', 'Gesendet',
+        'Enviado', 'Enviado el', 'Enviada', 'Enviada em', 'Fecha', 'Inviato', 'Verzonden',
         # "Subject" in different languages.
         'Subject', 'Betreff', 'Objet', 'Emne', u'Ämne',
+        'Asunto', 'Assunto', 'Oggetto', 'Onderwerp',
         # "To" in different languages.
-        'To', 'An', 'Til', u'À', 'Till'
+        'To', 'An', 'Til', u'À', 'Till', 'Para', 'Aan'
     ))), re.I | re.M)
 
 # ---- John Smith wrote ----
@@ -195,6 +213,32 @@ RE_SPANISH_ITALIAN_WROTE = re.compile(
     re.M,
 )
 
+# Swedish, Danish, Norwegian: Den tis 5 mars 2024 kl 10:00 skrev John <john@example.com>:
+# Apple Mail and Norwegian Gmail leave "Den" out.
+RE_NORDIC_WROTE = re.compile(
+    r'[> ]*(?:Den[ ])?.{0,30}\b\d{4}[ ,]{0,2}kl\.?[ ]\d{1,2}[:.]\d{2},?[ ]skrev[ ]'
+    r'(?:.*\n(?![> ]*$)){0,2}?.*:[ ]*$',
+    re.M,
+)
+
+# On 5 Mar 2024 at 10:00 John Smith wrote:
+RE_ENGLISH_WROTE_WITHOUT_COMMA = re.compile(
+    r'[> ]*On[ ](?=.*\d)(?:.*\n(?![> ]*$)){0,2}?.*\bwrote[ ]*:[ ]*$',
+    re.M,
+)
+
+# wt., 5 mar 2024 o 10:00 John <john@example.com> napisał(a):
+# W dniu 5.03.2024 o 10:00, John pisze:
+RE_POLISH_WROTE = re.compile(
+    r'[> ]*(?=.*\d{4}[ ]o[ ]\d{1,2}:\d{2})(?:.*\n(?![> ]*$)){0,2}?'
+    r'.*\b(?:napisał(?:\(a\)|a)?|pisze)[ ]*:[ ]*$',
+    re.M,
+)
+
+# John <john@example.com> escreveu (terça, 5/03/2024 à(s) 10:00):
+RE_PORTUGUESE_WROTE_DATE = re.compile(
+    r'[> ]*.*<[^<>\s]+@[^<>\s]+>[ ]escreveu[ ]\(.*\d{4}.*\):[ ]*$', re.M)
+
 SPLITTER_PATTERNS = [
     RE_ORIGINAL_MESSAGE,
     RE_ON_DATE_SMB_WROTE,
@@ -215,6 +259,10 @@ SPLITTER_PATTERNS = [
     RE_POLYMAIL,
     RE_UKRAINIAN_WROTE,
     RE_SPANISH_ITALIAN_WROTE,
+    RE_NORDIC_WROTE,
+    RE_ENGLISH_WROTE_WITHOUT_COMMA,
+    RE_POLISH_WROTE,
+    RE_PORTUGUESE_WROTE_DATE,
     ]
 
 RE_LINK = re.compile(r'<(http://[^>]*)>')
@@ -375,6 +423,12 @@ def process_marked_lines(lines: list[str], markers: str,
             RE_PARENTHESIS_LINK.search(lines[inline_reply.start() - 1]) or
             RE_PARENTHESIS_LINK.match(lines[inline_reply.start()].strip()))
         if not links:
+            # Text between quoted lines answers them: they stay. The rest of
+            # the quotation, below the last answer, does not.
+            rest = RE_REST_OF_QUOTATION.search(markers)
+            if rest:
+                return_flags[:] = [True, rest.start(1), len(lines)]
+                return lines[:rest.start(1)]
             return_flags[:] = [False, -1, -1]
             return lines
 
@@ -482,10 +536,31 @@ def _split_plain(msg_body: str) -> tuple[str, str]:
     return reply, quotation
 
 
-def extract_from_plain(msg_body: str) -> str:
-    """Extracts a non quoted message from provided plain text."""
+def extract_from_plain(msg_body: str, new_text_only: bool = False) -> str:
+    """Extracts a non quoted message from provided plain text.
+
+    By default the quoted lines that an inline reply answers stay, and so does
+    a message forwarded with a comment. With ``new_text_only`` both go: what is
+    left is what the sender typed.
+    """
     reply, _quotation = _split_plain(msg_body)
-    return reply
+    return _drop_quoted(reply) if new_text_only else reply
+
+
+def _drop_quoted(reply: str) -> str:
+    """Remove the forwarded message and all quotation marker lines."""
+    delimiter = get_delimiter(reply)
+    kept: list[str] = []
+    previous = ''
+    for line in reply.splitlines():
+        if RE_FWD.match(line) and any(ln.strip() for ln in kept):
+            break
+        # A '>' that closes a link opened on the line before is no marker.
+        in_link = previous.rfind('<') > previous.rfind('>')
+        if in_link or not line.lstrip().startswith('>'):
+            kept.append(line)
+        previous = line
+    return delimiter.join(kept).strip()
 
 
 def extract_from_html(msg_body: str) -> str:
