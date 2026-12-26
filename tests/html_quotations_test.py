@@ -767,3 +767,13 @@ def test_many_tags_that_are_not_nested() -> None:
             + '<div class="gmail_quote">Quote</div>')
     reply = quotations.extract_from_html(body)
     assert "Reply" in reply and "Quote" not in reply
+
+
+def test_header_lines_without_a_sender_are_not_an_html_quotation() -> None:
+    for lines in (
+        "To: Prof. Smith<br>Subject: Open position",
+        "Date: 5 May 2026<br>To: Prof. Smith<br>Subject: Open position",
+    ):
+        body = ("<div><p>Hello.</p><p>" + lines + "</p>"
+                "<p>I am writing to apply.</p></div>")
+        assert quotations.extract_from_html(body) == body
