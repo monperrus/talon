@@ -1044,3 +1044,12 @@ To: rob@example.com
 Text"""
     assert forwarded == quotations.extract_from_plain(forwarded)
     assert '' == quotations.extract_quotation_plain(forwarded)
+
+
+def test_nordic_reply_header_with_a_comma_before_the_verb() -> None:
+    for header in (
+        "Den mån 1 dec. 2026 kl 10:00, skrev Jane <jane@example.org>:",
+        "På mandag, 1. des. 2026 kl. 10:00, skrev Jane <jane@example.org>:",
+    ):
+        body = "Reply\n\n" + header + "\n\nQuote"
+        assert quotations.extract_from_plain(body) == "Reply"
