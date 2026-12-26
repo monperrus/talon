@@ -338,6 +338,12 @@ def cut_blockquote(html_message: _Element,
     return False
 
 
+def _has_sender_line(nodes: list[_Element]) -> bool:
+    """Is there a "From:"? A letter can start with "Date:" too."""
+    return any('From:' in text for node in nodes
+               for text in (*node.itertext(), node.tail or ''))
+
+
 def cut_from_block(html_message: _Element,
                    removed: list[_Element] | None = None) -> bool:
     """Cuts div tag which wraps block starting with "From:"."""
@@ -362,25 +368,12 @@ def cut_from_block(html_message: _Element,
                 maybe_body is not None and maybe_body.tag == 'body' and
                 len(maybe_body.getchildren()) == 1)
 
-            if not parent_div_is_all_content:
-                parent = block.getparent()
-                next_sibling = block.getnext()
-                nodes: list[_Element] = []
-
-                # remove all tags after found From block
-                # (From block and quoted message are in separate divs)
-                while next_sibling is not None:
-                    nodes.append(block)
-                    parent.remove(block)
-                    block = next_sibling
-                    next_sibling = block.getnext()
-
-                # remove the last sibling (or the
-                # From block if no siblings)
-                if block is not None:
-                    nodes.append(block)
-                    parent.remove(block)
-
+            # the From block and the quoted message can be in separate divs
+            nodes = [parent_div, *parent_div.itersiblings()]
+            if (maybe_body is not None and not parent_div_is_all_content
+                    and _has_sender_line(nodes)):
+                for node in nodes:
+                    maybe_body.remove(node)
                 _remember(removed, *nodes)
                 return True
         else:
@@ -398,11 +391,9 @@ def cut_from_block(html_message: _Element,
             return False
 
         parent = block.getparent()
-        nodes = [block]
-        sibling = block.getnext()
-        while sibling is not None:
-            nodes.append(sibling)
-            sibling = sibling.getnext()
+        nodes = [block, *block.itersiblings()]
+        if not _has_sender_line(nodes):
+            return False
         for node in nodes[1:]:
             parent.remove(node)
         parent.remove(block)

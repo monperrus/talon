@@ -741,3 +741,13 @@ def test_remove_namespaces_skips_comments() -> None:
     quotations.remove_namespaces(tree)
 
     assert [el.tag for el in tree.iter("p")] == ["p"]
+
+
+def test_header_lines_without_a_sender_are_not_an_html_quotation() -> None:
+    for lines in (
+        "To: Prof. Smith<br>Subject: Open position",
+        "Date: 5 May 2026<br>To: Prof. Smith<br>Subject: Open position",
+    ):
+        body = ("<div><p>Hello.</p><p>" + lines + "</p>"
+                "<p>I am writing to apply.</p></div>")
+        assert quotations.extract_from_html(body) == body

@@ -909,3 +909,25 @@ To: rob@example.com
 Text"""
     assert forwarded == quotations.extract_from_plain(forwarded)
     assert '' == quotations.extract_quotation_plain(forwarded)
+
+
+def test_header_lines_without_a_sender_are_not_a_quotation() -> None:
+    for prose in (
+        "To: Prof. Smith\nSubject: Open position",
+        "Date: 5 May 2026\nTo: Prof. Smith\nSubject: Open position",
+        "Objet : Candidature\nDate : 5 mai 2026",
+        "To: Prof. Smith\nSubject: Open position\n\nContact: bob@example.com",
+    ):
+        body = "Hello.\n\n" + prose + "\n\nI am writing to apply."
+        assert quotations.extract_from_plain(body) == body
+        assert quotations.extract_quotation_plain(body) == ""
+
+
+def test_sender_is_not_the_first_header_line() -> None:
+    for header in (
+        "Subject: Hello\nDate: 5 May 2026\nFrom: Bob <bob@example.com>\nTo: Sam",
+        "Date: 5 May 2026\nFrom: bob@example.com",
+        "*Subject:* Hello\n*From:* Bob",
+    ):
+        body = "Reply\n\n" + header + "\n\nQuote"
+        assert quotations.extract_from_plain(body) == "Reply"

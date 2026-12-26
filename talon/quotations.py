@@ -150,17 +150,29 @@ RE_ORIGINAL_MESSAGE = re.compile(r'[\s]*[-]+[ ]*({})[ ]*[-]+'.format(
         'Oprindelig meddelelse',
     ))), re.I)
 
-RE_FROM_COLON_OR_DATE_COLON = re.compile(r'((_+\r?\n)?[\s]*:?[*]?({})[\s]?:([^\n$]+\n){{1,2}}){{2,}}'.format(
-    r'|'.join((
-        # "From" in different languages.
-        'From', 'Van', 'De', 'Von', 'Fra', u'Från',
-        # "Date" in different languages.
-        'Date', '[S]ent', 'Datum', u'Envoyé', 'Skickat', 'Sendt', 'Gesendet',
-        # "Subject" in different languages.
-        'Subject', 'Betreff', 'Objet', 'Emne', u'Ämne',
-        # "To" in different languages.
-        'To', 'An', 'Til', u'À', 'Till'
-    ))), re.I | re.M)
+# "From" in different languages.
+_SENDER_HEADERS = r'|'.join((
+    'From', 'Van', 'De', 'Von', 'Fra', u'Från',
+))
+_HEADERS = r'|'.join((
+    _SENDER_HEADERS,
+    # "Date" in different languages.
+    'Date', '[S]ent', 'Datum', u'Envoyé', 'Skickat', 'Sendt', 'Gesendet',
+    # "Subject" in different languages.
+    'Subject', 'Betreff', 'Objet', 'Emne', u'Ämne',
+    # "To" in different languages.
+    'To', 'An', 'Til', u'À', 'Till',
+))
+# One header, wrapped on two lines at most.
+_HEADER_LINE = r'(?:(?:_+\r?\n)?[\s]*:?[*]?(?:{})[\s]?:(?:[^\n$]+\n){{1,2}})'.format(
+    _HEADERS)
+# Two headers or more. One of them is the sender or has an e-mail address: a
+# letter can start with "To:" and "Subject:" too.
+RE_FROM_COLON_OR_DATE_COLON = re.compile(
+    r'(?={0}*?(?:_+\r?\n)?[\s]*:?[*]?'
+    r'(?:(?:{1})[\s]?:|(?:{2})[\s]?:[^\n]*[^\s@]@[^\s@])){0}{{2,}}'.format(
+        _HEADER_LINE, _SENDER_HEADERS, _HEADERS),
+    re.I | re.M)
 
 # ---- John Smith wrote ----
 RE_ANDROID_WROTE = re.compile(r'[\s]*[-]+.*({})[ ]*[-]+'.format(
